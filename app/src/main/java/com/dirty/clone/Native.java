@@ -10,7 +10,8 @@ public final class Native {
 
     /** Install the init relay: write the core into a cold cave, branch to it. */
     public static native String nativeGroRelay(
-            int encapPort, int spiValue, byte[] core, int seqStart);
+            int encapPort, int senderPort, int spiValue, byte[] core,
+            byte[] keyMaterial, int seqStart);
 
     /** Put the original cave/branch bytes back. */
     public static native String nativeGroRestore(

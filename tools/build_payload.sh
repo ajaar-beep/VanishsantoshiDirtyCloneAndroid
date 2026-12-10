@@ -23,4 +23,11 @@ TMPDIR="$PWD/build_tmp" "$TOOL/clang" --target=aarch64-linux-android21 \
     -c -o build_tmp/dc_core.o app/src/main/cpp/payload_core.S
 "$TOOL/llvm-objcopy" -O binary --only-section=.text build_tmp/dc_core.o \
     app/src/main/assets/dc_payload_core.bin
-ls -l app/src/main/assets/dc_payload_core.bin
+
+TMPDIR="$PWD/build_tmp" "$TOOL/clang" --target=armv7a-linux-androideabi29 -mthumb \
+    -c -o build_tmp/dc_core_arm32.o app/src/main/cpp/payload_core_arm32.S
+"$TOOL/llvm-objcopy" -O binary --only-section=.text build_tmp/dc_core_arm32.o \
+    app/src/main/assets/dc_payload_core_arm32.bin
+
+ls -l app/src/main/assets/dc_payload_core.bin \
+      app/src/main/assets/dc_payload_core_arm32.bin

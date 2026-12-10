@@ -49,11 +49,10 @@ Everything is memory-only: a reboot restores the untouched files on disk.
    context. The shell child is assigned `AID_SDCARD_RW` (1015),
    `AID_READPROC` (3009), and `AID_EVERYBODY` (9997) before it transitions to
    `u:r:shell:s0`.
-7. **Client.** `client/dcshell` (a PIE/ET_DYN binary; Android 10+ rejects non-PIE executables)
-speaks the protocol and turns relayed syscalls
-   into a shell (`id`, `ls`, `cat`, `ps`, `cp`, `rm`, `mount`, `insmod`,
-   redirects, pipes, `&&`/`||`, …). It runs as `uid 2000` (adb) or, through the
-   TCP bridge, from Termux (`untrusted_app`).
+7. **Client.** On arm64, `client/dcshell` (a PIE/ET_DYN binary; Android 10+
+   rejects non-PIE executables) speaks the relay protocol and turns relayed
+   syscalls into a shell. The ARM32 payload uses the smaller direct listener,
+   so its shell is reached with the system `toybox nc` command instead.
 
 ### Proof
 
@@ -91,8 +90,11 @@ listener is spawned by the init-side relay after the hook runs in PID 1.
 
 ## Requirements
 
-* arm64-v8a, Android 9+ (API 28: `IpSecManager`). Verified on the supplied Moto
-  G06 Power running Android 15 with kernel `6.6.66-android15-8-g9b6ad5b4b813-ab13433063-4k`,
+* `arm64-v8a` or `armeabi-v7a`, Android 9+ (API 28: `IpSecManager`). The APK
+  selects the matching native relay and payload at runtime. The ARM32 port uses
+  an ELF32/Thumb-2 parser and `dc_payload_core_arm32.bin` for legacy devices.
+  The original arm64 path is verified on the supplied Moto G06 Power running
+  Android 15 with kernel `6.6.66-android15-8-g9b6ad5b4b813-ab13433063-4k`,
   SELinux enforcing.
 * Kernel vulnerable to **CVE-2026-43503** (GRO `skb_gro_receive` flag loss).
   A kernel with the fix simply does not write.
@@ -101,21 +103,26 @@ listener is spawned by the init-side relay after the hook runs in PID 1.
   handles `InitLogging` and isolated cold-function fallbacks dynamically.
 * The app must be allowed normal UDP sockets. Restricted networking mode,
   per-app network restrictions or a firewall make the send fail with `EPERM`.
-* **32-bit devices are not supported yet** (the payload and ELF parser are
-  arm64-only). The Redmi 9C / Android 10 build is armeabi-v7a only and needs a
-  Thumb-2/ELF32 port.
+* The connected Redmi 9A (`M2006C3LG`, Android 10, `armeabi-v7a`, kernel
+  `4.9.190-perf`) installs and selects the ARM32 implementation. Its test run
+  reached the live ELF32/Thumb-2 target, but the kernel rejected the crafted
+  ESP packets (`XfrmInStateProtoError`) and no page-cache byte changed. The
+  relay therefore refuses hook activation; this is a device/kernel-path
+  limitation, not an ABI or parser failure.
 
 ## Build
 
 ```sh
 export JAVA_HOME=/path/to/jdk17
 ./gradlew :app:assembleDebug            # app/build/outputs/apk/debug/app-debug.apk
-./client/build.sh                       # client/dcshell (static aarch64)
+./client/build.sh                       # client/dcshell (static arm64 client)
 ./tools/build_payload.sh                # optional: regenerate the relay asset
 ```
 
-`app/src/main/assets/dc_payload_core.bin` is committed so the APK builds
-without an assembler step; `payload_core.S` is the source of truth.
+`app/src/main/assets/dc_payload_core.bin` and
+`app/src/main/assets/dc_payload_core_arm32.bin` are committed so the APK builds
+without an assembler step. `payload_core.S` and `payload_core_arm32.S` are the
+respective sources of truth.
 
 ## Run
 
@@ -174,8 +181,8 @@ Portable by design:
 * APEX and `/system` libbase paths;
 * the SA comes from `IpSecManager`, so no netlink/XFRM/veth and no
   `CAP_NET_ADMIN`;
-* the client is a small PIE aarch64 binary that only needs the system linker
-  (so it also runs in Termux).
+* the arm64 client is a small PIE binary that only needs the system linker;
+  ARM32 uses the direct `toybox nc` listener from the Thumb-2 payload.
 
 Known limits:
 
@@ -196,10 +203,13 @@ Known limits:
 ```
 app/src/main/cpp/dirtyclone.c      GRO writer, ELF parsing, cave+branch, restore
 app/src/main/cpp/payload_core.S    init-side relay (position independent)
+app/src/main/cpp/payload_core_arm32.S
+                                   Thumb-2 init-side shell payload
 app/src/main/cpp/gro_iv_tab.h      CVE-2026-43503 IV table + rfc4106 key
 app/src/main/assets/dc_payload_core.bin
+app/src/main/assets/dc_payload_core_arm32.bin
 client/dcclient.c                  relay client (shell + TCP bridge)
-client/dcshell                     prebuilt static aarch64 client
+client/dcshell                     prebuilt static arm64 client
 engine/cve-2026-43503/             recovered reference probe (veth/XFRM variant)
 tools/build_payload.sh             regenerate the relay asset
 tools/dirtyclone.sh                push + run the client over adb

