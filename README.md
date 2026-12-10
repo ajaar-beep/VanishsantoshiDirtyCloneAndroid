@@ -129,9 +129,10 @@ adb shell "toybox nc 127.0.0.1 31337"                            # interactive
 printf 'id\n' | adb shell "toybox nc 127.0.0.1 31337"              # one command
 ```
 
-The app waits for `sys.boot_completed` and a fifteen-second stable-load window
+The app waits for `sys.boot_completed` and a thirty-second post-boot settle window
 before starting, with a 120-second upper bound, and permits one exploit attempt
-per boot. On the verified Android 15 target, the settled init namespace exposes
+per boot. A failed preflight does not consume that attempt. On the verified
+Android 15 target, the settled init namespace exposes
 the connected `/storage/emulated/0` FUSE view; if media mounting is still in
 progress, wait for boot completion and retry after a reboot.
 Reboot before trying again after a failed or completed attempt. Orientation
