@@ -19,5 +19,10 @@ public final class Native {
 
     /** Single-byte probe used to verify the GRO page-cache write. */
     public static native String nativeGroProbe(
-            int encapPort, int spiValue, String path, int off, int desired, int seq);
+            int encapPort, int senderPort, int spiValue,
+            String path, int off, int desired, int seq);
+
+    /** Run one encryption-only CBC page-cache write against an app-owned file. */
+    public static native String nativeCbcProbe(
+            int encapPort, int senderPort, int spiValue, String path, int off, int seq);
 }

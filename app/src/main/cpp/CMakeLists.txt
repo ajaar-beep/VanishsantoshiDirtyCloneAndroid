@@ -3,7 +3,7 @@ project(dirtyclone C)
 
 add_library(dirtyclone SHARED dirtyclone.c)
 if (ANDROID_ABI STREQUAL "armeabi-v7a")
-    target_compile_options(dirtyclone PRIVATE -O2 -Wall -Wextra -fno-omit-frame-pointer -march=armv8-a+crypto -mthumb)
+    target_compile_options(dirtyclone PRIVATE -O2 -Wall -Wextra -fno-omit-frame-pointer -march=armv7-a -mfpu=neon -mfloat-abi=softfp -mthumb)
 else()
     target_compile_options(dirtyclone PRIVATE -O2 -Wall -Wextra -fno-omit-frame-pointer -march=armv8-a+crypto)
 endif()
